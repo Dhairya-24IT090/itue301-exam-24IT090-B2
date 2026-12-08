@@ -1,12 +1,15 @@
 // Route table for SwiftParcel: public login page, protected customer pages and the agent panel.
-// AgentPanel is imported normally here; Task 2 converts it to React.lazy for the bundle measurement.
+// AgentPanel is loaded with React.lazy, so its code goes into a separate chunk that only agents download.
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import NavBar from './components/NavBar';
 import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import BookParcelPage from './pages/BookParcelPage';
 import MyParcelsPage from './pages/MyParcelsPage';
-import AgentPanel from './pages/AgentPanel';
+
+// The dynamic import is only executed when this component is actually rendered.
+const AgentPanel = lazy(() => import('./pages/AgentPanel'));
 
 export default function App() {
   return (
@@ -24,9 +27,17 @@ export default function App() {
             <Route path="/my-parcels" element={<MyParcelsPage />} />
           </Route>
 
-          {/* Agent-only page: a logged-in non-agent is sent to /my-parcels. */}
+          {/* Agent-only page. ProtectedRoute checks the role BEFORE <AgentPanel /> is rendered,
+              so a non-agent is redirected without downloading the AgentPanel chunk. */}
           <Route element={<ProtectedRoute role="agent" />}>
-            <Route path="/agent" element={<AgentPanel />} />
+            <Route
+              path="/agent"
+              element={
+                <Suspense fallback={<p className="muted">Loading agent tools…</p>}>
+                  <AgentPanel />
+                </Suspense>
+              }
+            />
           </Route>
 
           {/* Any unknown URL falls back to the login page. */}

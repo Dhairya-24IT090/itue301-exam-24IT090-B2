@@ -1,14 +1,16 @@
-// Login and register page with a mode toggle.
-// Task 1 handles local validation and auth state only; the real API calls arrive in Task 2.
+// Login and register page with a mode toggle, wired to the Express API.
+// Register is followed by an automatic login because the register endpoint returns no token.
 import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { loginCustomer, registerCustomer } from '../services/api';
 
 export default function LoginPage() {
-  const { token, role, logout } = useAuth();
+  const { token, role, logout, login } = useAuth();
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ name: '', email: '', password: '', phone: '' });
   const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // A logged-in customer or agent never sees the form: each is sent to their landing page.
   if (token && role === 'customer') {
@@ -44,8 +46,8 @@ export default function LoginPage() {
     setMessage('');
   }
 
-  // Validation runs before anything else; the API call replaces the message in Task 2.
-  function handleSubmit(event) {
+  // Client checks give fast feedback; the server message (401/409/400) is shown for anything else.
+  async function handleSubmit(event) {
     event.preventDefault(); // stop the browser from reloading the page
 
     if (form.password.length < 6) {
@@ -58,7 +60,30 @@ export default function LoginPage() {
       return;
     }
 
-    setMessage('Backend not connected yet.');
+    setMessage('');
+    setSubmitting(true);
+
+    try {
+      // Register first, then log in: registration never returns a token.
+      if (mode === 'register') {
+        await registerCustomer({
+          name: form.name,
+          email: form.email,
+          password: form.password,
+          phone: form.phone,
+        });
+      }
+
+      const session = await loginCustomer({ email: form.email, password: form.password });
+
+      // login() stores { customer, token, role }, which makes the redirect above fire on re-render.
+      login(session.customer, session.token);
+    } catch (error) {
+      // A wrong password or duplicate email arrives here as a plain inline message.
+      setMessage(error.message);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -101,8 +126,8 @@ export default function LoginPage() {
           </label>
         )}
 
-        <button type="submit" className="btn btn--primary">
-          {mode === 'login' ? 'Login' : 'Register'}
+        <button type="submit" className="btn btn--primary" disabled={submitting}>
+          {submitting ? 'Please wait…' : mode === 'login' ? 'Login' : 'Register'}
         </button>
 
         {/* Inline feedback instead of an alert popup. */}

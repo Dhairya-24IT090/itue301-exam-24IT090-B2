@@ -47,9 +47,14 @@ itue301-exam-24IT090-B2/
 ```bash
 cd frontend
 npm install
+cp .env.example .env     # VITE_API_URL=http://localhost:5000/api/v1
 npm run dev
 ```
 
+`frontend/.env` holds `VITE_API_URL`, the Express base URL **including** `/api/v1`. Only variables starting with
+`VITE_` reach the browser. The real `.env` is gitignored; `frontend/.env.example` is committed.
+
+The backend must be running on port 5000 for login, booking and the parcel list to work.
 Open http://localhost:5173 in the browser.
 
 ## Run the backend
@@ -156,6 +161,32 @@ Status codes used: 200, 201, 400, 401, 403, 404, 409, 500.
 `charge = (₹50 + ₹20 × weightKg)`, multiplied by `1.5` for express and rounded to the nearest rupee.
 Example: 2 kg express = (50 + 40) × 1.5 = **₹135**. The server always recomputes the charge and ignores any
 `charge` or `status` sent by the client.
+
+## Performance evidence: lazy loading (Task 2)
+
+`npm run build` was run twice on the same code: first with `AgentPanel` imported normally, then after switching it
+to `React.lazy` + `Suspense`.
+
+| Build | Main JS bundle | AgentPanel chunk |
+|---|---|---|
+| Before lazy loading (static import) | **269.18 kB** (gzip 85.19 kB) | not emitted |
+| After lazy loading (`React.lazy` + `Suspense`) | **270.88 kB** (gzip 85.86 kB) | **0.28 kB** (gzip 0.22 kB) |
+
+Raw build output:
+
+```
+# before
+dist/assets/index-BKlj1Wy6.js      269.18 kB │ gzip: 85.19 kB
+
+# after
+dist/assets/index-DQBYu7BW.js      270.88 kB │ gzip: 85.86 kB
+dist/assets/AgentPanel-BcMiPc3z.js   0.28 kB │ gzip:  0.22 kB
+```
+
+Interpretation, honestly: the main bundle grew by **1.70 kB**, because the `React.lazy`/`Suspense` runtime that the
+main bundle must contain is larger than the tiny AgentPanel page it removed (0.28 kB). The real benefit is the
+separate chunk: the browser does not download or parse the agent page until an agent opens `/agent`, and for a
+larger panel the saving in the initial bundle would grow with the panel's size.
 
 ## Richardson Maturity Model
 

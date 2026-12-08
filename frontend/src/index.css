@@ -269,3 +269,43 @@ h1 {
   font-size: 0.7rem;
   font-weight: 700;
 }
+
+/* ---------- Page header with the status filter ---------- */
+.page__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.filter select {
+  font: inherit;
+  font-weight: 400;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+/* Success text for the booking confirmation. */
+.form-success {
+  margin: 0;
+  color: #16a34a;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Disabled submit buttons during a request. */
+.btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
