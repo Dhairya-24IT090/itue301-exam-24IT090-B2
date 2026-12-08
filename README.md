@@ -39,7 +39,11 @@ itue301-exam-24IT090-B2/
     ├── routes/                authRoutes, hubRoutes, parcelRoutes (/api/v1/...)
     ├── middleware/            requestLogger, authGuard, authorize, validateParcel,
     │                          notFound, errorHandler
-    └── utils/parcel.js        calculateCharge, generateTrackingId
+    ├── events/parcelEvents.js One shared EventEmitter instance
+    ├── listeners/notificationListener.js  Handles parcel-booked (2s simulated SMS)
+    └── utils/
+        ├── parcel.js          calculateCharge, generateTrackingId
+        └── cache.js           node-cache instance (60s TTL)
 ```
 
 ## Run the frontend
@@ -187,6 +191,49 @@ Interpretation, honestly: the main bundle grew by **1.70 kB**, because the `Reac
 main bundle must contain is larger than the tiny AgentPanel page it removed (0.28 kB). The real benefit is the
 separate chunk: the browser does not download or parse the agent page until an agent opens `/agent`, and for a
 larger panel the saving in the initial bundle would grow with the panel's size.
+
+## Caching: GET /api/v1/hubs
+
+`GET /api/v1/hubs` is served from a `node-cache` in-memory entry with a **60-second TTL** under one key, `hubs:all`.
+The `X-Cache` response header says where the body came from: `MISS` (read from MongoDB and cached) or `HIT`
+(served from memory). Both responses carry an identical body. Every successful `PATCH /api/v1/hubs/:id` runs
+`cache.del('hubs:all')`, so the next `GET` is a `MISS` and shows the updated hub.
+
+## Cache timing (to be filled from real Postman runs)
+
+| # | MISS response time (ms) | HIT response time (ms) |
+|---|---|---|
+| 1 | — | — |
+| 2 | — | — |
+| 3 | — | — |
+| **Average** | — | — |
+
+Interpretation: _added after the measured Postman runs._
+
+## Background notification (event-driven)
+
+`POST /api/v1/parcels` saves the parcel, then emits `parcel-booked` (trackingId, destinationCity, customer email)
+on the shared `EventEmitter` exported by `events/parcelEvents.js`. `listeners/notificationListener.js` (required
+once in `server.js`) handles it by simulating a 2-second SMS send and logging `[NOTIFY] start` / `[NOTIFY] done`
+with `new Date().toISOString()` timestamps. The controller never awaits it, so the 201 is sent first.
+
+Observed server log (one booking):
+
+```
+[NOTIFY] start 2026-12-08T09:17:30.209Z SP17967214500436733 to Anand for swift.cust1@swiftparcel.test
+[POST] [/api/v1/parcels] [201] [215 ms]
+[NOTIFY] done 2026-12-08T09:17:32.213Z SP17967214500436733
+```
+
+## Scaling analysis (3 instances behind a load balancer)
+
+Each instance has its own `node-cache`, so after a hub update only the instance that handled the PATCH clears its
+key and the other two keep serving the old hub list for up to 60 seconds; the fix is a shared cache such as Redis
+(one invalidated key seen by all instances). The in-process `EventEmitter` has the same limit: a booking handled by
+instance A only notifies listeners inside A, and an event in flight is lost if that instance crashes, so it belongs
+on a message queue (RabbitMQ/Kafka/BullMQ) that survives restarts. Both problems come from state living inside the
+process, and the fix for both is the same discipline: keep each service stateless, with shared Redis for cached
+reads and a broker for background work, so any instance can serve any request.
 
 ## Richardson Maturity Model
 

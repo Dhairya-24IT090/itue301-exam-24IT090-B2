@@ -1,6 +1,8 @@
 // Parcel controllers: booking, listing the customer's parcels, cancelling and status updates.
+const Customer = require('../models/Customer');
 const Hub = require('../models/Hub');
 const Parcel = require('../models/Parcel');
+const parcelEvents = require('../events/parcelEvents');
 const { calculateCharge, generateTrackingId } = require('../utils/parcel');
 
 // Delivery flow in order. "cancelled" is deliberately not in it, so a cancelled parcel cannot move anywhere.
@@ -32,6 +34,20 @@ async function bookParcel(req, res, next) {
       charge: calculateCharge(weightKg, serviceType),
       status: 'booked',
     });
+
+    // Notify the customer through the event bus. The 201 below does not wait for that work.
+    try {
+      // The token only carries id and role, so the email is looked up here.
+      const customer = await Customer.findById(req.user.id).select('email');
+      parcelEvents.emit('parcel-booked', {
+        trackingId: parcel.trackingId,
+        destinationCity: parcel.destinationCity,
+        customerEmail: customer?.email || 'unknown',
+      });
+    } catch (error) {
+      // A notification problem must never turn an already saved booking into an error response.
+      console.error('Notification could not be started:', error.message);
+    }
 
     return res.status(201).json({ success: true, data: parcel });
   } catch (error) {
