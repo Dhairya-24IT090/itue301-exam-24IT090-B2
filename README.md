@@ -12,9 +12,8 @@ move parcels through the delivery flow, and frequently read data is served quick
 | Layer | Technology |
 |---|---|
 | Frontend | React 19 + Vite (JavaScript/JSX), react-router-dom, plain CSS |
-| Backend (Task 3 onwards) | Express.js |
-| Database (Task 4 onwards) | MongoDB with Mongoose |
-| Auth | jsonwebtoken + bcrypt |
+| Backend | Express 5 (CommonJS), jsonwebtoken, bcrypt, cors, dotenv |
+| Database | MongoDB with Mongoose |
 
 ## Repository layout
 
@@ -27,20 +26,20 @@ itue301-exam-24IT090-B2/
 │       ├── main.jsx           Entry point: BrowserRouter + AuthProvider + App
 │       ├── App.jsx            Route table (/ , /book , /my-parcels , /agent)
 │       ├── index.css          Global plain-CSS styles
-│       ├── components/
-│       │   ├── NavBar.jsx         Role-based links + Logout (hidden when logged out)
-│       │   ├── ParcelCard.jsx     Presentational parcel card (badge, EXPRESS tag, Cancel)
-│       │   └── ProtectedRoute.jsx Route guard: token + role checks
-│       ├── pages/
-│       │   ├── LoginPage.jsx      Login / Register toggle
-│       │   ├── BookParcelPage.jsx Booking form + live charge estimate
-│       │   ├── MyParcelsPage.jsx  Customer parcel list
-│       │   └── AgentPanel.jsx     Agent placeholder page
-│       ├── context/
-│       │   └── AuthContext.jsx    { customer, token, role, login(), logout() }
-│       └── utils/
-│           └── charge.js          Charge rule: ₹50 + ₹20 × kg, ×1.5 express
-└── backend/                   Express API (added in Task 3)
+│       ├── components/        NavBar, ParcelCard, ProtectedRoute
+│       ├── pages/             LoginPage, BookParcelPage, MyParcelsPage, AgentPanel
+│       ├── context/           AuthContext ({ customer, token, role, login, logout })
+│       └── utils/             charge.js (₹50 + ₹20 × kg, ×1.5 express)
+└── backend/                   Express REST API
+    ├── server.js              App setup, middleware order, MongoDB connect, listen
+    ├── .env.example           Template for MONGO_URI, JWT_SECRET, PORT
+    ├── config/db.js           Mongoose connection
+    ├── models/                Customer, Hub, Parcel schemas
+    ├── controllers/           authController, hubController, parcelController
+    ├── routes/                authRoutes, hubRoutes, parcelRoutes (/api/v1/...)
+    ├── middleware/            requestLogger, authGuard, authorize, validateParcel,
+    │                          notFound, errorHandler
+    └── utils/parcel.js        calculateCharge, generateTrackingId
 ```
 
 ## Run the frontend
@@ -53,19 +52,90 @@ npm run dev
 
 Open http://localhost:5173 in the browser.
 
-To build the production bundle:
+## Run the backend
 
 ```bash
-cd frontend
-npm run build
+cd backend
+npm install
+npm start          # node server.js
 ```
+
+The API starts on `http://localhost:5000` and logs:
+
+```
+MongoDB connected
+SwiftParcel API listening on port 5000
+```
+
+For auto-restart during development use `npm run dev` (nodemon).
+
+## Environment variables
+
+Copy `backend/.env.example` to `backend/.env` and fill in real values:
+
+```
+MONGO_URI=mongodb+srv://<username>:<password>@<cluster>/swiftparcel
+JWT_SECRET=<a long random string>
+PORT=5000
+```
+
+`.env` is listed in `.gitignore` and must never be committed; only `.env.example` is committed.
+
+## MongoDB setup
+
+1. Create a free cluster on MongoDB Atlas (or run MongoDB locally).
+2. Create a database user with read/write access and allow your IP address.
+3. Create a database named `swiftparcel` and put its connection string in `MONGO_URI`
+   (keep `/swiftparcel` as the database name in the URI).
+4. The three collections `Customer`, `Hub` and `Parcel` are created automatically on first write.
+5. Create at least one hub document (Compass → `swiftparcel` → `Hub` → Insert Document):
+
+```json
+{ "name": "Anand Hub", "city": "Anand", "pincode": "388001", "isOperational": true }
+```
+
+6. Agent accounts are not created through the API (registration always creates a `customer`).
+   Register normally, then in Atlas/Compass change that document's `role` to `"agent"` and log in again
+   to receive a token that contains the agent role.
+
+## API reference (base URL `http://localhost:5000/api/v1`)
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| POST | `/auth/register` | Public | Register a customer (bcrypt hash, role always `customer`) |
+| POST | `/auth/login` | Public | Verify password, issue a JWT with `id` and `role` (expires in 1h) |
+| GET | `/hubs` | Public | List all hubs |
+| PATCH | `/hubs/:id` | Agent | Toggle `isOperational` (`{ "isOperational": true }`) |
+| POST | `/parcels` | Customer | Book a parcel (charge computed on the server) |
+| GET | `/parcels/my` | Customer | List the logged-in customer's parcels |
+| PATCH | `/parcels/:id/cancel` | Owner (customer) | Cancel own parcel |
+| PATCH | `/parcels/:id/status` | Agent | Set the parcel status (`{ "status": "in-transit" }`) |
+
+Response shapes:
+
+```json
+{ "success": true, "data": { } }
+{ "success": false, "message": "..." }
+{ "success": false, "message": "...", "errors": ["..."] }
+```
+
+Protected requests need the header `Authorization: Bearer <token>`.
+Status codes used: 200, 201, 400, 401, 403, 404, 409, 500.
 
 ## Charge rule
 
-`charge = (₹50 + ₹20 × weightKg)` and the total is multiplied by `1.5` for express, rounded to the nearest rupee.
-Example: 2 kg express = (50 + 40) × 1.5 = **₹135**.
+`charge = (₹50 + ₹20 × weightKg)`, multiplied by `1.5` for express and rounded to the nearest rupee.
+Example: 2 kg express = (50 + 40) × 1.5 = **₹135**. The server always recomputes the charge and ignores any
+`charge` or `status` sent by the client.
 
-## Routes (Task 1)
+## Richardson Maturity Model
+
+**Level 2.** Every resource has its own URI under `/api/v1` (`/auth`, `/hubs`, `/parcels`) and each one uses the
+proper HTTP method and status code (`GET` 200, `POST` 201, validation 400, auth 401, role/owner 403, missing 404,
+duplicate 409). It is not Level 3 because responses contain no hypermedia links (HATEOAS) telling the client
+which actions are available next.
+
+## Frontend routes (Task 1)
 
 | Route | Component | Access |
 |---|---|---|
@@ -74,6 +144,9 @@ Example: 2 kg express = (50 + 40) × 1.5 = **₹135**.
 | `/my-parcels` | MyParcelsPage | Protected, customer only |
 | `/agent` | AgentPanel | Protected, agent only |
 
-## Backend setup
+## Backend setup notes
 
-Added in Task 3 (Express API) and Task 4 (MongoDB with Mongoose).
+- Middleware order: `requestLogger` → `cors()` → `express.json()` → routers → 404 handler → error handler.
+- `requestLogger` prints `[METHOD] [PATH] [STATUS] [RESPONSE-TIME ms]` using `res.on('finish')`.
+- Registration ignores any `role` sent by the client; a duplicate email returns 409.
+- API testing is done manually in Postman/Thunder Client (see the test list in the report).
