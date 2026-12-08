@@ -1,0 +1,10 @@
+# Dependencies
+node_modules
+
+# Environment variables (real values stay local; .env.example is committed)
+.env
+
+# Vite build output
+dist
+
+.freebuff/
