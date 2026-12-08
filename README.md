@@ -69,6 +69,21 @@ SwiftParcel API listening on port 5000
 
 For auto-restart during development use `npm run dev` (nodemon).
 
+## Seed the demo hubs
+
+```bash
+cd backend
+npm run seed
+```
+
+`backend/seed.js` upserts three hubs by name, so running it again never creates duplicates:
+
+| Hub | City | Pincode | isOperational |
+|---|---|---|---|
+| Ahmedabad Hub | Ahmedabad | 380001 | true |
+| Vadodara Hub | Vadodara | 390001 | true |
+| Surat Hub | Surat | 395003 | **false** (cannot be used as an origin) |
+
 ## Environment variables
 
 Copy `backend/.env.example` to `backend/.env` and fill in real values:
@@ -88,15 +103,29 @@ PORT=5000
 3. Create a database named `swiftparcel` and put its connection string in `MONGO_URI`
    (keep `/swiftparcel` as the database name in the URI).
 4. The three collections `Customer`, `Hub` and `Parcel` are created automatically on first write.
-5. Create at least one hub document (Compass → `swiftparcel` → `Hub` → Insert Document):
-
-```json
-{ "name": "Anand Hub", "city": "Anand", "pincode": "388001", "isOperational": true }
-```
-
+5. Run `npm run seed` (see above) to insert the three hub documents.
 6. Agent accounts are not created through the API (registration always creates a `customer`).
    Register normally, then in Atlas/Compass change that document's `role` to `"agent"` and log in again
    to receive a token that contains the agent role.
+7. Confirm the indexes in Atlas → **Browse Collections** → `swiftparcel` → `Parcel` → **Indexes**:
+   `_id_`, `trackingId_1` (unique) and the compound `customerId_1_createdAt_-1`.
+
+A full click-by-click walkthrough (account, cluster, user, IP allowlist, connection URL) is in
+[`MONGODB_ATLAS_SETUP.md`](./MONGODB_ATLAS_SETUP.md).
+
+## Database validation and error mapping
+
+| Rule | Where | Response |
+|---|---|---|
+| Missing / empty name, email, password | controller + schema | 400 with `errors: []` |
+| Email format, phone 10 digits | controller | 400 |
+| Duplicate email | controller check + unique index (code 11000) | 409 "Email already registered" |
+| `weightKg` outside 0.1–30 (`min`/`max`) | schema | 400 with `errors: []` |
+| `pincode` not exactly 6 digits (`match`) | schema | 400 with `errors: []` |
+| Invalid ObjectId in a URL (`CastError`) | error handler | 400 "Invalid value for _id" |
+| Unknown or non-operational origin hub | controller | 400 with a specific message |
+| Cancelling a parcel that is not `booked` | controller | 400 "Only booked parcels can be cancelled" |
+| Backwards / skipped / cancelled status move | controller (`FLOW` array) | 400 "Invalid status change" |
 
 ## API reference (base URL `http://localhost:5000/api/v1`)
 

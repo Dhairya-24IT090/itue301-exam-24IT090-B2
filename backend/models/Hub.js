@@ -6,7 +6,8 @@ const hubSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
     city: { type: String, required: true },
-    pincode: { type: String, required: true },
+    // Schema-level validation: Indian pincodes are exactly six digits.
+    pincode: { type: String, required: true, match: [/^\d{6}$/, 'pincode must be exactly 6 digits'] },
     isOperational: { type: Boolean, default: true },
   },
   { timestamps: true, collection: 'Hub' },
